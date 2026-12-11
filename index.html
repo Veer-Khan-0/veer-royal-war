@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VEER ROYAL WAR</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#111d25;color:#fff;font-family:system-ui,Arial;touch-action:none}#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}.glass{background:#081725d9;border:1px solid #c8eeff42;border-radius:12px;padding:9px 12px;backdrop-filter:blur(8px)}
+#brand{position:absolute;top:12px;left:12px;font-size:clamp(16px,3vw,24px);font-weight:1000;letter-spacing:1.3px;text-shadow:0 2px 8px #000}
+#top{position:absolute;right:12px;top:12px;display:flex;gap:7px}.stat small{display:block;font-size:9px;color:#a9c9d8}.stat b{font-size:17px}
+#feed{position:absolute;top:72px;left:12px;font-size:12px;color:#d7f2ff;text-shadow:0 2px 5px #000}
+#menuWrap{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#07131b77,#07131bcc);pointer-events:auto}
+#menu{width:min(92vw,470px);text-align:center;padding:22px}.title{font-size:clamp(32px,8vw,52px);font-weight:1000;line-height:1}.sub{font-size:13px;color:#c4dce7;line-height:1.5}
+input{width:100%;padding:12px;margin:7px 0;border-radius:9px;border:1px solid #ffffff44;background:#102b3b;color:white;font-size:15px}
+button{border:0;border-radius:11px;padding:12px 18px;font-weight:900;background:linear-gradient(135deg,#ffe36c,#ff9b34);color:#17232a;cursor:pointer}
+#join{width:100%;font-size:16px;margin-top:8px}#status{font-size:12px;color:#b8d3df;min-height:20px;margin-top:9px}
+#controls{position:fixed;bottom:14px;left:0;right:0;display:flex;justify-content:space-between;padding:0 14px;pointer-events:none}
+.pad{display:grid;grid-template-columns:54px 54px 54px;grid-template-rows:54px 54px;gap:5px;pointer-events:auto}
+.ctrl{width:54px;height:54px;padding:0;background:#0d2b3dd9;color:#fff;border:1px solid #ffffff55;font-size:20px;box-shadow:0 3px 0 #06111a}
+#forward{grid-column:2}#left{grid-column:1;grid-row:2}#back{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+#actions{display:flex;gap:8px;align-items:end;pointer-events:auto}.act{width:66px;height:58px;padding:4px;background:#123b4ddd;color:#fff;border:1px solid #ffffff55;font-size:11px}
+#cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;color:#fff9;text-shadow:0 1px 4px #000;pointer-events:none}
+.hidden{display:none!important}
+@media(min-width:800px){.pad{grid-template-columns:62px 62px 62px;grid-template-rows:62px 62px}.ctrl{width:62px;height:62px}}
+</style></head><body>
+<div id="game"></div><div id="hud">
+<div id="brand">VEER <span style="color:#ffc45b">ROYAL WAR</span></div>
+<div id="top"><div class="glass stat"><small>PLAYERS</small><b id="players">0</b></div><div class="glass stat"><small>SUPPLIES</small><b id="loot">0</b></div><div class="glass stat"><small>ZONE</small><b id="zone">100%</b></div></div>
+<div id="feed"></div><div id="cross" class="hidden">+</div>
+</div>
+<div id="menuWrap"><div id="menu" class="glass">
+<div class="title">VEER <span style="color:#ffc45b">ROYAL WAR</span></div>
+<p class="sub">Online 3D arena prototype · Real players connect through your hosted game server.</p>
+<input id="nickname" maxlength="16" placeholder="Choose your player name" value="Player">
+<input id="server" placeholder="Server address (e.g. ws://localhost:8080)" value="ws://localhost:8080">
+<button id="join">CONNECT & PLAY</button>
+<div id="status">Start the server, then connect. Internet hosting is required for players outside your network.</div>
+<p class="sub">WASD / Arrow keys to move · Mouse to aim · Click / Space to launch a harmless energy tag orb.</p>
+</div></div>
+<div id="controls" class="hidden">
+<div class="pad"><button class="ctrl" id="forward">▲</button><button class="ctrl" id="left">◀</button><button class="ctrl" id="back">▼</button><button class="ctrl" id="right">▶</button></div>
+<div id="actions"><button class="act" id="fire">TAG<br>ORB</button><button class="act" id="dash">DASH</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);let scene,camera,renderer,clock,me,ws=null,active=false,playerMeshes=new Map(),supplyMeshes=[],zoneMesh,orbs=[],keys={},held={},yaw=0,pitch=0,lastSend=0,loot=0,zone=100,dash=0;
+const mat=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function box(w,h,d,m,x,y,z){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x8ebbd0);scene.fog=new THREE.Fog(0x8ebbd0,65,180);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;$('game').appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xe5f6ff,0x53664e,1.8));let sun=new THREE.DirectionalLight(0xffe9c9,2.4);sun.position.set(-30,50,20);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+ box(220,.4,220,mat(0x52764c),0,-.3,0);
+ box(7,.08,210,mat(0x44494c),0,-.08,0);
+ for(let z=-100;z<105;z+=12)box(.12,.025,4,mat(0xe0d7a6),0,-.01,z);
+ for(let i=0;i<70;i++){let x=(Math.random()-.5)*190,z=(Math.random()-.5)*190;if(Math.abs(x)<7)continue;let h=2.5+Math.random()*2;box(.35,h*.7,.35,mat(0x65472b),x,h*.35,z);let c=new THREE.Mesh(new THREE.ConeGeometry(1.5,h,7),mat([0x28583b,0x356b40,0x477c47][i%3]));c.position.set(x,h*.7+h*.4,z);c.castShadow=true;scene.add(c)}
+ for(let i=0;i<9;i++){let x=(Math.random()-.5)*120,z=(Math.random()-.5)*120;box(7,3.8,7,mat([0x777b78,0x88735f,0x5b6b72][i%3]),x,1.7,z)}
+ for(let i=0;i<15;i++){let x=(Math.random()-.5)*130,z=(Math.random()-.5)*130,g=new THREE.Group();let b=new THREE.Mesh(new THREE.BoxGeometry(1.2,.9,1),mat(0x9a6634));b.position.y=.5;g.add(b);let stripe=new THREE.Mesh(new THREE.BoxGeometry(1.23,.12,1.03),mat(0xf4c64c));stripe.position.y=.53;g.add(stripe);g.position.set(x,0,z);scene.add(g);supplyMeshes.push(g)}
+ zoneMesh=new THREE.Mesh(new THREE.RingGeometry(74,74.6,128),new THREE.MeshBasicMaterial({color:0x5be5ff,side:THREE.DoubleSide,transparent:true,opacity:.7}));zoneMesh.rotation.x=-Math.PI/2;zoneMesh.position.y=.15;scene.add(zoneMesh);
+ me=makeAvatar(0x2b9acb);scene.add(me);clock=new THREE.Clock();addEventListener('resize',resize);animate();
+}
+function makeAvatar(color){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.CapsuleGeometry(.45,.85,5,9),mat(color));body.position.y=1;body.castShadow=true;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.28,14,10),mat(0xc38c68));head.position.y=1.78;g.add(head);let pack=new THREE.Mesh(new THREE.BoxGeometry(.55,.65,.28),mat(0xd08b37));pack.position.set(0,1,-.42);g.add(pack);return g}
+function setStatus(s){$('status').textContent=s}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+$('join').onclick=()=>{if(active)return;let url=$('server').value.trim(),name=$('nickname').value.trim()||'Player';try{ws=new WebSocket(url)}catch(e){setStatus('Invalid server address');return}setStatus('Connecting…');ws.onopen=()=>{send({type:'join',name});setStatus('Connected. Waiting for server state…')};ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.type==='welcome'){active=true;$('menuWrap').classList.add('hidden');$('controls').classList.remove('hidden');$('cross').classList.remove('hidden');setStatus('');}if(m.type==='state')sync(m);if(m.type==='event'){$('feed').textContent=m.text;setTimeout(()=>$('feed').textContent='',2500)}if(m.type==='error')setStatus(m.message)};ws.onclose=()=>{active=false;setStatus('Disconnected. Check that the game server is running.');$('menuWrap').classList.remove('hidden');$('controls').classList.add('hidden')};ws.onerror=()=>setStatus('Could not connect. Check the server address.')};
+function sync(m){$('players').textContent=m.players.length;$('loot').textContent=loot;$('zone').textContent=Math.round(m.zone)+'%';zone=m.zone;zoneMesh.scale.setScalar(zone/100);
+ let seen=new Set();m.players.forEach(p=>{if(p.id===m.id){me.position.set(p.x,0,p.z);me.rotation.y=p.yaw;return}seen.add(p.id);let g=playerMeshes.get(p.id);if(!g){g=makeAvatar(p.color||0xd29b3d);scene.add(g);playerMeshes.set(p.id,g)}g.position.lerp(new THREE.Vector3(p.x,0,p.z),.5);g.rotation.y=p.yaw});for(let [id,g] of playerMeshes)if(!seen.has(id)){scene.remove(g);playerMeshes.delete(id)}}
+function fire(){if(active)send({type:'tag'})}
+$('fire').onclick=fire;addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')fire()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function hold(id,k){let el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();held[k]=true;el.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(v=>el.addEventListener(v,()=>held[k]=false))}
+hold('forward','w');hold('back','s');hold('left','a');hold('right','d');$('dash').onclick=()=>{dash=.6;send({type:'dash'})};
+rendererDomEvents();
+function rendererDomEvents(){renderer.domElement.addEventListener('pointerdown',()=>{if(active)fire()});renderer.domElement.addEventListener('pointermove',e=>{if(document.pointerLockElement===renderer.domElement){yaw-=e.movementX*.003;pitch=Math.max(-.45,Math.min(.55,pitch-e.movementY*.002))}});renderer.domElement.addEventListener('click',()=>{if(active&&innerWidth>700)renderer.domElement.requestPointerLock?.()})}
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04),t=performance.now()*.001;if(active){let f=(keys.w||keys.arrowup||held.w?1:0)-(keys.s||keys.arrowdown||held.s?1:0),r=(keys.d||keys.arrowright||held.d?1:0)-(keys.a||keys.arrowleft||held.a?1:0);let l=Math.hypot(f,r)||1;let vx=(r/l)*Math.cos(yaw)+(f/l)*Math.sin(yaw),vz=-(f/l)*Math.cos(yaw)+(r/l)*Math.sin(yaw);let speed=dash>0?13:6;dash=Math.max(0,dash-dt);let pos=me.position;pos.x+=vx*speed*dt;pos.z+=vz*speed*dt;pos.x=Math.max(-100,Math.min(100,pos.x));pos.z=Math.max(-100,Math.min(100,pos.z));me.rotation.y=Math.atan2(vx,-vz);let target=new THREE.Vector3(pos.x+Math.sin(yaw)*8,6.2+pitch*4,pos.z+Math.cos(yaw)*8);camera.position.lerp(target,dt*5);camera.lookAt(pos.x,1.3,pos.z);if(t-lastSend>.05){send({type:'move',x:pos.x,z:pos.z,yaw:me.rotation.y});lastSend=t}}
+ renderer.render(scene,camera)}
+init();
+})();
+</script></body></html>
